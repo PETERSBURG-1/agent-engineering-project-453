@@ -107,10 +107,25 @@ export type Workspace = {
   cleanup: () => Promise<void>;
 };
 
+async function removeDir(target: string) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      await fs.rm(target, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
+      return;
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (!['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'].includes(code)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+  // On Windows an external process (antivirus/pnpm) may hold a file briefly;
+  // cleanup must never mask the workflow result.
+}
+
 export async function createWorkspace(repository: RepositoryInput, event: SdkEvent): Promise<Workspace | { error: string; detail?: string }> {
   const id = randomUUID().slice(0, 8);
   const root = path.join(os.tmpdir(), `incident-ws-${id}`);
-  await fs.rm(root, { recursive: true, force: true });
+  await removeDir(root);
   await ensureDir(root);
 
   const sourceRef = (repository as any).ref ? String((repository as any).ref) : undefined;
@@ -143,22 +158,23 @@ export async function createWorkspace(repository: RepositoryInput, event: SdkEve
         root,
         baseSha,
         sourceSha: sourceRef || eventRelease || baseSha,
-        cleanup: async () => { await fs.rm(root, { recursive: true, force: true }); },
+        cleanup: () => removeDir(root),
       };
     }
 
     const url = String((repository as any).url || '');
     if (!url) return { error: 'INVALID_INPUT: repository.url or repository.files required' };
-    // clone
+    // clone with LF line endings (matches Linux autograder and oxfmt --check)
     const cloneUrl = url;
-    const r = await runCmd('git', ['clone', cloneUrl, root], { cwd: os.tmpdir(), env: { ...process.env }, timeoutMs: 180000 });
+    const r = await runCmd('git', ['-c', 'core.autocrlf=false', 'clone', cloneUrl, root], { cwd: os.tmpdir(), env: { ...process.env }, timeoutMs: 180000 });
     if (r.code !== 0) {
       // maybe local path
-      const r2 = await runCmd('git', ['clone', url, root], { cwd: os.tmpdir(), env: { ...process.env }, timeoutMs: 180000 });
+      const r2 = await runCmd('git', ['-c', 'core.autocrlf=false', 'clone', url, root], { cwd: os.tmpdir(), env: { ...process.env }, timeoutMs: 180000 });
       if (r2.code !== 0) return { error: 'APPLICATION_SETUP_FAILED', detail: (r2.stderr || r2.stdout || r.stderr || r.stdout).slice(0, 500) };
     }
+    await runCmd('git', ['config', 'core.autocrlf', 'false'], { cwd: root, env: { ...process.env }, timeoutMs: 30000 });
     if (sourceRef) {
-      await runCmd('git', ['checkout', sourceRef], { cwd: root, env: { ...process.env }, timeoutMs: 120000 });
+      await runCmd('git', ['-c', 'core.autocrlf=false', 'checkout', sourceRef], { cwd: root, env: { ...process.env }, timeoutMs: 120000 });
     }
     const baseSha = await git(['rev-parse', 'HEAD'], root);
     if (eventRelease && baseSha !== eventRelease) {
@@ -171,7 +187,7 @@ export async function createWorkspace(repository: RepositoryInput, event: SdkEve
       root,
       baseSha,
       sourceSha: sourceRef || baseSha,
-      cleanup: async () => { await fs.rm(root, { recursive: true, force: true }); },
+      cleanup: () => removeDir(root),
     };
   } catch (err: any) {
     return { error: 'APPLICATION_SETUP_FAILED', detail: String(err?.message || err).slice(0, 500) };

@@ -54,9 +54,16 @@ $env:OPENAI_API_KEY = "<your-openai-api-key>"
 
 ## Использование (шаг 1: investigate -> GitHub issue)
 
-1. Подготовьте входной JSON на основе `examples/run-input.json`: укажите свой `repository.url/ref` (SHA приложения), реальное `event`, модель и `github.repository`.
-2. Запустите сервис (`make start`).
-3. Отправьте запрос:
+1. Запустите сервис (`make start`) в терминале с заданными `GITHUB_TOKEN` и ключом модели.
+2. Выполните одну команду:
+
+```bash
+make investigate-once
+```
+
+Она читает настоящее событие из `../incident-lab/var/events.jsonl`, проверяет, что `event.release` совпадает с SHA приложения, подготавливает входной JSON (`examples/run-input.json` как образец) и отправляет `run` с `phase: "investigate"`. Переменные `APP_DIR`, `EVENT_ID`, `APP_REF`, `MODEL_ID`, `MODEL_PROVIDER` позволяют выбрать другое приложение/событие/модель.
+
+Для произвольного подготовленного JSON:
 
 ```bash
 make investigate INPUT=examples/run-input.json

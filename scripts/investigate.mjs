@@ -9,7 +9,18 @@ const r = await fetch(`${base}/check`, { method: 'POST', headers: { 'content-typ
 const text = await r.text();
 try {
   const j = JSON.parse(text);
-  console.log(JSON.stringify(j, null, 2));
+  const summary = {
+    mode: j.mode,
+    stop: j.stop,
+    error: j.error,
+    incidentKey: j.incidentKey,
+    baseSha: j.baseSha,
+    publication: j.publication,
+    validationErrors: j.investigation?.validationErrors,
+    calls: j.investigation?.calls,
+    turns: j.investigation?.turns,
+  };
+  console.log(JSON.stringify(summary, null, 2));
   if (j.error || (j.stop && !['ISSUE_OPENED', 'INVESTIGATED', 'PR_OPENED', 'VERIFIED_LOCAL', 'DRY_RUN'].includes(j.stop))) process.exit(2);
 } catch {
   console.log(text);

@@ -16,9 +16,15 @@ function modeOf(model: ModelInput) { return model?.provider === 'scripted' ? 'mo
 
 function hashObj(v: unknown) { return sha256(stableJson(v)); }
 
+function quoteArg(arg: string): string {
+  if (!/[ \t"'`$&|<>()^%!]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
+
 async function runCmd(cmd: string, args: string[], opts: { cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number }) {
   return await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
-    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'], shell: process.platform === 'win32' });
+    const useShell = process.platform === 'win32';
+    const child = spawn(cmd, useShell ? args.map(quoteArg) : args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'], shell: useShell });
     let stdout = ''; let stderr = '';
     const timer = opts.timeoutMs ? setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, opts.timeoutMs) : null;
     child.stdout.on('data', (d) => { stdout += String(d); if (stdout.length > 40000) stdout = stdout.slice(-40000); });
@@ -252,8 +258,12 @@ export async function runWorkflow(input: AnyObj) {
     }
 
     // local commit
-    await git(['add', '-A'], ws.root);
-    await git(['commit', '-m', `fix: ${repair.report?.title || incidentKey}`, '--allow-empty'], ws.root).catch(() => {});
+    await git(['add', '-A', '--', 'src', 'public', 'tests'], ws.root);
+    const commitMessage = `fix: ${String(repair.report?.title || incidentKey).replace(/["`$\r\n]/g, '').slice(0, 120)}`;
+    const commitResult = await git(['commit', '-m', commitMessage, '--allow-empty'], ws.root).catch((e: Error) => ({ commitError: String(e?.message || e) }));
+    if (commitResult && typeof commitResult === 'object' && 'commitError' in commitResult) {
+      return { mode: modeOf(model), model, incidentKey, baseSha, stop: 'COMMIT_FAILED', detail: String((commitResult as any).commitError).slice(0, 500), investigation, repair, baseline, baselineChecks, regression, checks, verification, changedFiles, publication, configHash, inputHash, toolsHash: repair.toolsHash, durationMs: Date.now() - started };
+    }
     const localCommitSha = await git(['rev-parse', 'HEAD'], ws.root);
 
     let finalStop = 'VERIFIED_LOCAL';

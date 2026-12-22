@@ -39,13 +39,19 @@ function canWrite(n: string): boolean {
   return WRITE_ALLOW_DIRS.some((d) => n === d || n.startsWith(d + '/'));
 }
 
+function quoteArg(arg: string): string {
+  if (!/[ \t"'`$&|<>()^%!]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
+
 async function runCmd(cmd: string, args: string[], opts: { cwd: string; env?: Record<string, string | undefined>; timeoutMs?: number; stdin?: string }) {
   return await new Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }>((resolve) => {
-    const child = spawn(cmd, args, {
+    const useShell = process.platform === 'win32';
+    const child = spawn(cmd, useShell ? args.map(quoteArg) : args, {
       cwd: opts.cwd,
       env: opts.env,
       stdio: ['pipe', 'pipe', 'pipe'],
-      shell: process.platform === 'win32',
+      shell: useShell,
     });
     let stdout = '';
     let stderr = '';

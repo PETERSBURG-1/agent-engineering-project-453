@@ -8,6 +8,8 @@ const appDir = path.resolve(process.env.APP_DIR || '../incident-lab');
 const eventsPath = process.env.APP_EVENTS || path.join(appDir, 'var', 'events.jsonl');
 const outPath = process.env.OUTPUT || 'var/run-investigate.json';
 const eventId = process.env.EVENT_ID || '40123510cd8e471f9bfe13b4b5517f47';
+const phase = process.env.PHASE || 'investigate';
+const fixtureDir = path.resolve(process.env.FIXTURE_DIR || 'scripts/fixtures/search-fix');
 
 function git(args) {
   return execFileSync('git', args, { cwd: appDir, encoding: 'utf8' });
@@ -75,19 +77,37 @@ if (process.env.MODEL_PROVIDER === 'openai' || (process.env.OPENAI_API_KEY && pr
 } else if (process.env.MODEL_PROVIDER === 'compatible' || (process.env.MODEL_API_KEY && process.env.MODEL_BASE_URL)) {
   model = { provider: 'compatible', id: process.env.MODEL_ID || 'gpt-4.1-mini', baseUrl: process.env.MODEL_BASE_URL };
 } else {
-  model = {
-    provider: 'scripted',
-    replies: [
-      { calls: [{ name: 'read_event', arguments: {} }] },
-      { calls: [{ name: 'read_file', arguments: { path: 'src/search.ts', from: 1, to: 15 } }] },
-      { calls: [{ name: 'read_file', arguments: { path: 'src/server.ts', from: 70, to: 95 } }] },
-      { report },
-    ],
-  };
+  const replies = [
+    { calls: [{ name: 'read_event', arguments: {} }] },
+    { calls: [{ name: 'read_file', arguments: { path: 'src/search.ts', from: 1, to: 15 } }] },
+    { calls: [{ name: 'read_file', arguments: { path: 'src/server.ts', from: 70, to: 95 } }] },
+    { report },
+  ];
+  if (phase === 'repair') {
+    const fixture = (p) => fs.readFileSync(path.join(fixtureDir, p), 'utf8');
+    const repairReport = {
+      ...report,
+      facts: [
+        ...report.facts,
+        {
+          claim: 'The fix validates q at the public/api.js searchUrl and src/search.ts boundary, with a regression test in tests/search-regression.test.ts.',
+          refs: [eventEvidence, searchSrc.id],
+        },
+      ],
+      action: 'Use ?q= in searchUrl, return [] for a missing q, and cover both via a regression test.',
+    };
+    replies.push(
+      { calls: [{ name: 'write_file', arguments: { path: 'public/api.js', content: fixture('public/api.js') } }] },
+      { calls: [{ name: 'write_file', arguments: { path: 'src/search.ts', content: fixture('src/search.ts') } }] },
+      { calls: [{ name: 'write_file', arguments: { path: 'tests/search-regression.test.ts', content: fixture('tests/search-regression.test.ts') } }] },
+      { report: repairReport },
+    );
+  }
+  model = { provider: 'scripted', replies };
 }
 
 const payload = {
-  phase: 'investigate',
+  phase,
   repository: { url: 'https://github.com/PETERSBURG-1/incident-lab', ref },
   event,
   model,
@@ -98,4 +118,4 @@ const payload = {
 
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify(payload, null, 2), 'utf8');
-console.log(JSON.stringify({ output: outPath, eventId: event.event_id, ref, incidentKey, modelProvider: model.provider }, null, 2));
+console.log(JSON.stringify({ output: outPath, phase, eventId: event.event_id, ref, incidentKey, modelProvider: model.provider }, null, 2));

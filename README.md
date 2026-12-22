@@ -69,6 +69,14 @@ make investigate-once
 make investigate INPUT=examples/run-input.json
 ```
 
+### Полный проход (шаг 2: fix + regression test + PR)
+
+```bash
+make repair-once
+```
+
+Подготовка (`scripts/prepare-input.mjs`) добавляет к скриптовым ответам вызовы `write_file` с эталонным исправлением из `scripts/fixtures/search-fix/`. Сервис выполняет все проверки контракта: регрессионный тест падает на исходной версии, тесты и линтер кандидата проходят, независимая проверка поведения проходит, затем создаётся коммит, issue и PR с ожиданием CI. Для live-модели те же шаги выполняет настоящая модель.
+
 или напрямую:
 
 ```bash

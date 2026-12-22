@@ -1,0 +1,23 @@
+{
+  "name": "incident-agent",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env dist/server.js",
+    "build": "tsc -p tsconfig.json",
+    "dev": "node --env-file-if-exists=.env --experimental-strip-types src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types test/*.test.ts",
+    "lint": "pnpm typecheck"
+  },
+  "dependencies": {
+    "@openai/agents": "^0.22.0",
+    "octokit": "^5.0.5",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "typescript": "^5.9.3"
+  }
+}

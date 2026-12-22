@@ -177,6 +177,7 @@ export async function runStage(params: {
       description,
       parameters,
       execute: async (args: any) => {
+        calls += 1;
         const r = await executeToolCall(params.root, params.event, name, args, { mode: params.stage === 'repair' ? 'repair' : 'read', outputBytes, baseSha: '' });
         if ((r as any).ok && Array.isArray((r as any).evidence)) {
           for (const e of (r as any).evidence as Evidence[]) {
@@ -226,7 +227,9 @@ export async function runStage(params: {
     try {
       run = await runner.run(agent, history, { maxTurns: Math.min(8, maxTurns - turns + 1) });
     } catch (err: any) {
-      stop = `MODEL_ERROR:${String(err?.message || err).slice(0, 160)}`;
+      const msg = String(err?.message || err);
+      if (/max turns/i.test(msg)) { stop = 'TURN_BUDGET'; break; }
+      stop = `MODEL_ERROR:${msg.slice(0, 160)}`;
       break;
     }
     try {
@@ -249,7 +252,7 @@ export async function runStage(params: {
         }
       }
     }
-    calls += turnCalls;
+    // calls are counted in tool execute wrapper; turnCalls kept for empty-reply detection
 
     let report: any = null;
     try { report = run.finalOutput ? reportSchema.parse(run.finalOutput) : null; } catch { report = run.finalOutput || null; }
